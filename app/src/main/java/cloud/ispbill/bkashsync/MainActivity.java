@@ -58,8 +58,9 @@ public class MainActivity extends Activity {
         LinearLayout link = card(root, "১. সার্ভার লিংক");
         link.addView(text("ওয়েবসাইটে Billing → bKash Personal → Copy করে এখানে বসান।", 13, Color.GRAY));
         urlInput = new EditText(this);
-        urlInput.setHint("https://ispbill.cloud/api/bkash-sms/…");
-        urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlInput.setHint("লিংক Paste করুন");
+        // the link is a secret (anyone with it could post SMS): shown as dots, pasting still works
+        urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         urlInput.setTextSize(13);
         urlInput.setText(Store.url(this));
         link.addView(urlInput);
