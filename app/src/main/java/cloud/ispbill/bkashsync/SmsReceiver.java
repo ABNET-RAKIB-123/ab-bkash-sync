@@ -1,0 +1,46 @@
+package cloud.ispbill.bkashsync;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.provider.Telephony;
+import android.telephony.SmsMessage;
+
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** An SMS arrived: bKash's are queued and sent to the server; every other SMS stays on the phone. */
+public class SmsReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction())) {
+            return;
+        }
+        SmsMessage[] parts = Telephony.Sms.Intents.getMessagesFromIntent(intent);
+        if (parts == null) {
+            return;
+        }
+        // A long SMS comes in parts: joined per sender.
+        Map<String, StringBuilder> texts = new LinkedHashMap<>();
+        long sentAt = System.currentTimeMillis();
+        for (SmsMessage part : parts) {
+            if (part == null) continue;
+            String from = String.valueOf(part.getDisplayOriginatingAddress());
+            texts.computeIfAbsent(from, k -> new StringBuilder()).append(part.getDisplayMessageBody());
+            sentAt = part.getTimestampMillis();
+        }
+        boolean queued = false;
+        for (Map.Entry<String, StringBuilder> e : texts.entrySet()) {
+            if (!e.getKey().toLowerCase(Locale.US).contains("bkash")) {
+                continue;
+            }
+            Store.enqueue(context, e.getKey(), e.getValue().toString(), sentAt);
+            Store.log(context, "bKash SMS received");
+            queued = true;
+        }
+        if (queued) {
+            SendJob.schedule(context);
+        }
+    }
+}
