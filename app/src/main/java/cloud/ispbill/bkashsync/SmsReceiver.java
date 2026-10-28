@@ -30,12 +30,16 @@ public class SmsReceiver extends BroadcastReceiver {
             texts.computeIfAbsent(from, k -> new StringBuilder()).append(part.getDisplayMessageBody());
             sentAt = part.getTimestampMillis();
         }
+        // Which SIM it came in on: our bKash number on it, so the server can show the money per number.
+        int subId = intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", intent.getIntExtra("subscription", -1));
+        String to = subId >= 0 ? Store.simNumber(context, subId) : "";
+        if (to.isEmpty()) to = Store.onlyNumber(context);
         boolean queued = false;
         for (Map.Entry<String, StringBuilder> e : texts.entrySet()) {
             if (!e.getKey().toLowerCase(Locale.US).contains("bkash")) {
                 continue;
             }
-            Store.enqueue(context, e.getKey(), e.getValue().toString(), sentAt);
+            Store.enqueue(context, e.getKey(), e.getValue().toString(), sentAt, to);
             Store.log(context, "bKash SMS received");
             queued = true;
         }

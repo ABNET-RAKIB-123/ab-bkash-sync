@@ -30,17 +30,37 @@ final class Store {
         prefs(c).edit().putString("url", url.trim()).apply();
     }
 
+    /** Our bKash number on a SIM (by subscription id), as set in the app; "" if not set. */
+    static String simNumber(Context c, int subId) {
+        return prefs(c).getString("sim_" + subId, "");
+    }
+
+    static void setSimNumber(Context c, int subId, String number) {
+        prefs(c).edit().putString("sim_" + subId, number.trim()).apply();
+    }
+
+    /** The number for an SMS whose SIM is unknown: the only one set, else "". */
+    static String onlyNumber(Context c) {
+        String found = "";
+        for (java.util.Map.Entry<String, ?> e : prefs(c).getAll().entrySet()) {
+            if (!e.getKey().startsWith("sim_") || String.valueOf(e.getValue()).isEmpty()) continue;
+            if (!found.isEmpty() && !found.equals(e.getValue())) return "";
+            found = String.valueOf(e.getValue());
+        }
+        return found;
+    }
+
     static JSONArray queue(Context c) {
         synchronized (LOCK) {
             return array(prefs(c).getString("queue", "[]"));
         }
     }
 
-    static void enqueue(Context c, String from, String text, long sentAt) {
+    static void enqueue(Context c, String from, String text, long sentAt, String to) {
         synchronized (LOCK) {
             JSONArray q = array(prefs(c).getString("queue", "[]"));
             try {
-                q.put(new JSONObject().put("from", from).put("text", text).put("sent_at", sentAt));
+                q.put(new JSONObject().put("from", from).put("text", text).put("sent_at", sentAt).put("to", to));
             } catch (JSONException ignored) {
                 return;
             }

@@ -13,6 +13,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.telephony.SubscriptionInfo;
+import android.telephony.SubscriptionManager;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -27,6 +29,9 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * One screen: the server link (from Billing > bKash Personal), the SMS permission, battery settings so the phone never
  * stops the app, and what was sent. The work itself runs without the app open (SmsReceiver, SendJob).
@@ -40,6 +45,7 @@ public class MainActivity extends Activity {
     private TextView smsState, batteryState, linkState, queueState, logView;
     private EditText urlInput;
     private Button smsButton, batteryButton;
+    private LinearLayout simBox;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -70,15 +76,22 @@ public class MainActivity extends Activity {
         linkState = text("", 14, Color.GRAY);
         link.addView(linkState);
 
-        // 2. SMS permission
-        LinearLayout sms = card(root, "২. SMS পারমিশন");
+        // 2. our bKash number on each SIM: the website shows the money per number
+        LinearLayout numbers = card(root, "২. এই ফোনের bKash নম্বর");
+        numbers.addView(text("কোন নম্বরে কত টাকা আসলো, ওয়েবসাইটে আলাদা দেখাবে।", 13, Color.GRAY));
+        simBox = new LinearLayout(this);
+        simBox.setOrientation(LinearLayout.VERTICAL);
+        numbers.addView(simBox);
+
+        // 3. SMS permission
+        LinearLayout sms = card(root, "৩. SMS পারমিশন");
         smsState = text("", 14, Color.GRAY);
         sms.addView(smsState);
         smsButton = button("SMS পারমিশন দিন", BLUE, v -> requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS}, 1));
         sms.addView(smsButton);
 
         // 3. keep running
-        LinearLayout battery = card(root, "৩. সবসময় চালু রাখা");
+        LinearLayout battery = card(root, "৪. সবসময় চালু রাখা");
         batteryState = text("", 14, Color.GRAY);
         battery.addView(batteryState);
         batteryButton = button("Battery optimization বন্ধ করুন", BLUE, v -> askBattery());
@@ -88,7 +101,7 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
 
         // 4. what was sent
-        LinearLayout log = card(root, "৪. সর্বশেষ");
+        LinearLayout log = card(root, "৫. সর্বশেষ");
         queueState = text("", 14, Color.GRAY);
         log.addView(queueState);
         log.addView(button("এখনই পাঠান", GREEN, v -> new Thread(() -> {
@@ -134,6 +147,8 @@ public class MainActivity extends Activity {
             linkState.setText("লিংক বসানো আছে");
         }
 
+        renderSims();
+
         int waiting = Store.queue(this).length();
         queueState.setText(waiting == 0 ? "✓ পাঠানোর মতো কিছু বাকি নেই" : waiting + "টা SMS পাঠানো বাকি (নেট আসলে যাবে)");
         queueState.setTextColor(waiting == 0 ? GREEN : Color.rgb(217, 119, 6));
@@ -141,6 +156,67 @@ public class MainActivity extends Activity {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < lines.length(); i++) b.append(lines.optString(i)).append('\n');
         logView.setText(b.length() == 0 ? "এখনো কিছু নেই" : b.toString().trim());
+    }
+
+    /** One number field per SIM (filled from the SIM when Android knows it); without the phone permission, a button asking for it. */
+    private void renderSims() {
+        simBox.removeAllViews();
+        boolean canRead = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
+        if (!canRead) {
+            simBox.addView(text("SIM দেখতে ফোনের পারমিশন লাগবে।", 14, RED));
+            simBox.addView(button("SIM পড়ার পারমিশন দিন", BLUE, v -> requestPermissions(
+                    new String[]{Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS}, 2)));
+            return;
+        }
+        SubscriptionManager sm = getSystemService(SubscriptionManager.class);
+        List<SubscriptionInfo> sims = null;
+        try {
+            sims = sm.getActiveSubscriptionInfoList();
+        } catch (SecurityException ignored) {
+        }
+        if (sims == null || sims.isEmpty()) {
+            simBox.addView(text("কোনো SIM পাওয়া যায়নি।", 14, RED));
+            return;
+        }
+        List<int[]> ids = new ArrayList<>();
+        List<EditText> fields = new ArrayList<>();
+        for (SubscriptionInfo sim : sims) {
+            int subId = sim.getSubscriptionId();
+            String saved = Store.simNumber(this, subId);
+            simBox.addView(text("SIM " + (sim.getSimSlotIndex() + 1) + " · " + sim.getCarrierName(), 14, Color.rgb(15, 23, 42)));
+            EditText field = new EditText(this);
+            field.setInputType(InputType.TYPE_CLASS_PHONE);
+            field.setHint("01XXXXXXXXX (bKash না থাকলে খালি রাখুন)");
+            field.setText(saved.isEmpty() ? detected(sm, sim) : saved);
+            simBox.addView(field);
+            ids.add(new int[]{subId});
+            fields.add(field);
+        }
+        simBox.addView(button("নম্বর Save করুন", BLUE, v -> {
+            for (int i = 0; i < fields.size(); i++) {
+                String n = fields.get(i).getText().toString().replaceAll("\\D", "");
+                if (n.length() > 11) n = n.substring(n.length() - 11);
+                if (!n.isEmpty() && !n.matches("01\\d{9}")) {
+                    Toast.makeText(this, "নম্বর ঠিক নয়: " + n, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                Store.setSimNumber(this, ids.get(i)[0], n);
+            }
+            Store.log(this, "bKash numbers saved");
+            Toast.makeText(this, "Save হয়েছে", Toast.LENGTH_SHORT).show();
+            refresh();
+        }));
+    }
+
+    /** The SIM's own number, when the operator put it on the SIM (often not in Bangladesh: then typed by hand). */
+    private String detected(SubscriptionManager sm, SubscriptionInfo sim) {
+        String n = "";
+        try {
+            n = android.os.Build.VERSION.SDK_INT >= 33 ? sm.getPhoneNumber(sim.getSubscriptionId()) : sim.getNumber();
+        } catch (Exception ignored) {
+        }
+        n = n == null ? "" : n.replaceAll("\\D", "");
+        return n.length() >= 11 ? n.substring(n.length() - 11) : "";
     }
 
     private void saveAndTest() {
