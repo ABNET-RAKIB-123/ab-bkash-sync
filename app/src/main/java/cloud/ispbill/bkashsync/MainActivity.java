@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -55,9 +56,17 @@ public class MainActivity extends Activity {
         root.setPadding(dp(18), dp(28), dp(18), dp(24));
         root.setBackgroundColor(Color.rgb(243, 246, 251));
 
-        TextView title = text("AB bKash Sync", 24, Color.rgb(15, 23, 42));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ibp_logo);
+        head.addView(logo, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView title = text("I.B.P API", 24, Color.rgb(15, 23, 42));
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        title.setPadding(dp(12), 0, 0, 0);
+        head.addView(title);
+        root.addView(head);
         root.addView(text("bKash Personal-এ টাকা আসলে SMS সার্ভারে যায়, বিল অটো রিসিভ হয়। অন্য কোনো SMS যায় না।", 14, Color.GRAY));
 
         // 1. the server link
@@ -231,7 +240,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             JSONObject probe = new JSONObject();
             try {
-                probe.put("from", "AB bKash Sync").put("text", "connection test");
+                probe.put("from", "I.B.P API").put("text", "connection test");
             } catch (Exception ignored) {
             }
             Sender.Result r = Sender.post(url, probe);
