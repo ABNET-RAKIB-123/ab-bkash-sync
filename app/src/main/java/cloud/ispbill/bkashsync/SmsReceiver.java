@@ -33,6 +33,10 @@ public class SmsReceiver extends BroadcastReceiver {
         // Which SIM it came in on: our bKash number on it, so the server can show the money per number.
         int subId = intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", intent.getIntExtra("subscription", -1));
         String to = subId >= 0 ? Store.simNumber(context, subId) : "";
+        // A SIM left empty after the numbers were saved is not ours to watch: its SMS stays on the phone.
+        if (subId >= 0 && to.isEmpty() && Store.simsSaved(context) && !Store.onlyNumber(context).isEmpty()) {
+            return;
+        }
         if (to.isEmpty()) to = Store.onlyNumber(context);
         boolean queued = false;
         for (Map.Entry<String, StringBuilder> e : texts.entrySet()) {

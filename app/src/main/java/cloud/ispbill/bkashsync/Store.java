@@ -39,6 +39,15 @@ final class Store {
         prefs(c).edit().putString("sim_" + subId, number.trim()).apply();
     }
 
+    /** The numbers were saved once by hand: from then on an empty SIM stays empty (no auto-fill) and its SMS is not sent. */
+    static boolean simsSaved(Context c) {
+        return prefs(c).getBoolean("sims_saved", false);
+    }
+
+    static void markSimsSaved(Context c) {
+        prefs(c).edit().putBoolean("sims_saved", true).apply();
+    }
+
     /** The number for an SMS whose SIM is unknown: the only one set, else "". */
     static String onlyNumber(Context c) {
         String found = "";

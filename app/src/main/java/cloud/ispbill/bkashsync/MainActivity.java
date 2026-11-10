@@ -195,8 +195,8 @@ public class MainActivity extends Activity {
             simBox.addView(text("SIM " + (sim.getSimSlotIndex() + 1) + " · " + sim.getCarrierName(), 14, Color.rgb(15, 23, 42)));
             EditText field = new EditText(this);
             field.setInputType(InputType.TYPE_CLASS_PHONE);
-            field.setHint("01XXXXXXXXX (bKash না থাকলে খালি রাখুন)");
-            field.setText(saved.isEmpty() ? detected(sm, sim) : saved);
+            field.setHint("01XXXXXXXXX (খালি রাখলে এই SIM-এর SMS পাঠানো হবে না)");
+            field.setText(saved.isEmpty() && !Store.simsSaved(this) ? detected(sm, sim) : saved);
             simBox.addView(field);
             ids.add(new int[]{subId});
             fields.add(field);
@@ -211,6 +211,7 @@ public class MainActivity extends Activity {
                 }
                 Store.setSimNumber(this, ids.get(i)[0], n);
             }
+            Store.markSimsSaved(this);
             Store.log(this, "bKash numbers saved");
             Toast.makeText(this, "Save হয়েছে", Toast.LENGTH_SHORT).show();
             refresh();
