@@ -82,19 +82,30 @@ public class SmsService extends Service {
         return null;
     }
 
+    /**
+     * The CPU is kept awake while the gateway is on: with the screen off the phone sleeps, and a sleeping phone does not
+     * count the minute down (it asked the server only every few minutes). The phone stays on the charger anyway.
+     */
     private void loop() {
         PowerManager.WakeLock lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ibp:sms");
+        lock.setReferenceCounted(false);
+        lock.acquire();
+        try {
+            work();
+        } finally {
+            if (lock.isHeld()) lock.release();
+        }
+    }
+
+    private void work() {
         while (running) {
             long started = System.currentTimeMillis();
             try {
-                lock.acquire(10 * 60_000L);
                 round();
             } catch (InterruptedException e) {
                 break;
             } catch (Exception e) {
                 Store.log(this, "SMS: " + e.getMessage());
-            } finally {
-                if (lock.isHeld()) lock.release();
             }
             try {
                 Thread.sleep(Math.max(5_000, EVERY_MS - (System.currentTimeMillis() - started)));
@@ -198,6 +209,10 @@ public class SmsService extends Service {
             case SmsManager.RESULT_ERROR_NO_SERVICE: return "no network";
             case SmsManager.RESULT_ERROR_RADIO_OFF: return "airplane mode / radio off";
             case SmsManager.RESULT_ERROR_NULL_PDU: return "bad message";
+            case 124: return "the operator refused it (no balance or SMS pack on this SIM?)";
+            case 102: return "the network refused it";
+            case 120: return "no SIM";
+            case 122: return "SMS is barred on this SIM";
             default: return "error " + code;
         }
     }
