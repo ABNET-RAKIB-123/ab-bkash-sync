@@ -23,6 +23,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -43,10 +45,10 @@ public class MainActivity extends Activity {
     private static final int RED = Color.rgb(220, 38, 38);
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView smsState, batteryState, linkState, queueState, logView;
+    private TextView smsState, batteryState, linkState, queueState, logView, gwState;
     private EditText urlInput;
-    private Button smsButton, batteryButton;
-    private LinearLayout simBox;
+    private Button smsButton, batteryButton, gwButton;
+    private LinearLayout simBox, gwSimBox;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -67,7 +69,7 @@ public class MainActivity extends Activity {
         title.setPadding(dp(12), 0, 0, 0);
         head.addView(title);
         root.addView(head);
-        root.addView(text("bKash Personal-এ টাকা আসলে SMS সার্ভারে যায়, বিল অটো রিসিভ হয়। অন্য কোনো SMS যায় না।", 14, Color.GRAY));
+        root.addView(text("bKash Personal-এ টাকা আসলে SMS সার্ভারে যায়, বিল অটো রিসিভ হয়। অন্য কোনো SMS সার্ভারে যায় না। চালু করলে ক্লায়েন্টদের SMS এই ফোনের সিম থেকে যায় (৫ নম্বর)।", 14, Color.GRAY));
 
         // 1. the server link
         LinearLayout link = card(root, "১. সার্ভার লিংক");
@@ -109,8 +111,19 @@ public class MainActivity extends Activity {
         battery.addView(button("App info খুলুন", Color.rgb(100, 116, 139), v ->
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
 
-        // 4. what was sent
-        LinearLayout log = card(root, "৫. সর্বশেষ");
+        // 5. the website's SMS to clients from this phone's SIM
+        LinearLayout gw = card(root, "৫. ক্লায়েন্টকে SMS (এই ফোনের সিম থেকে)");
+        gw.addView(text("চালু করলে বিল রিসিভ, ডিউ, এক্সপায়ারি, Bulk SMS — ওয়েবসাইটের সব SMS এই ফোনের নির্বাচিত সিম থেকে যাবে। ওয়েবসাইটে Settings → SMS → Provider: \"Phone SIM\" দিতে হবে। মিনিটে ও দিনে কয়টা যাবে, ওয়েবসাইটে ঠিক করা।", 13, Color.GRAY));
+        gwSimBox = new LinearLayout(this);
+        gwSimBox.setOrientation(LinearLayout.VERTICAL);
+        gw.addView(gwSimBox);
+        gwState = text("", 14, Color.GRAY);
+        gw.addView(gwState);
+        gwButton = button("", GREEN, v -> toggleGateway());
+        gw.addView(gwButton);
+
+        // 6. what was sent
+        LinearLayout log = card(root, "৬. সর্বশেষ");
         queueState = text("", 14, Color.GRAY);
         log.addView(queueState);
         log.addView(button("এখনই পাঠান", GREEN, v -> new Thread(() -> {
@@ -129,12 +142,40 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (Store.smsOn(this) && checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                SmsService.start(this);
+            } catch (Exception ignored) {
+            }
+        }
         refresh();
+        ui.removeCallbacksAndMessages(null);
+        ui.postDelayed(tick, 15_000);
     }
+
+    @Override
+    protected void onPause() {
+        ui.removeCallbacksAndMessages(null);
+        super.onPause();
+    }
+
+    /** The screen shows the counts as the SMS go out. */
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            refresh();
+            ui.postDelayed(this, 15_000);
+        }
+    };
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 3 && checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+            toggleGateway(); // the permission was what was missing: turn it on now
+            return;
+        }
+        if (code == 3) Toast.makeText(this, "SMS পাঠানোর পারমিশন ছাড়া চালু হবে না", Toast.LENGTH_LONG).show();
         refresh();
     }
 
@@ -157,6 +198,7 @@ public class MainActivity extends Activity {
         }
 
         renderSims();
+        renderGateway();
 
         int waiting = Store.queue(this).length();
         queueState.setText(waiting == 0 ? "✓ পাঠানোর মতো কিছু বাকি নেই" : waiting + "টা SMS পাঠানো বাকি (নেট আসলে যাবে)");
@@ -216,6 +258,109 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Save হয়েছে", Toast.LENGTH_SHORT).show();
             refresh();
         }));
+    }
+
+    /** Section 5: the SIM to send from, on/off, and what the server said last. */
+    private void renderGateway() {
+        gwSimBox.removeAllViews();
+        boolean on = Store.smsOn(this);
+        List<SubscriptionInfo> sims = null;
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                sims = getSystemService(SubscriptionManager.class).getActiveSubscriptionInfoList();
+            } catch (SecurityException ignored) {
+            }
+        }
+        if (sims == null || sims.isEmpty()) {
+            gwSimBox.addView(text("SIM দেখা যাচ্ছে না (২ নম্বরে SIM পড়ার পারমিশন দিন)।", 14, RED));
+        } else {
+            gwSimBox.addView(text("কোন সিম থেকে যাবে:", 14, Color.rgb(15, 23, 42)));
+            RadioGroup group = new RadioGroup(this);
+            int chosen = Store.smsSim(this);
+            boolean found = false;
+            for (SubscriptionInfo sim : sims) {
+                RadioButton r = new RadioButton(this);
+                String label = "SIM " + (sim.getSimSlotIndex() + 1) + " · " + sim.getCarrierName();
+                r.setText(label);
+                r.setTextSize(15);
+                r.setId(View.generateViewId());
+                int subId = sim.getSubscriptionId();
+                group.addView(r);
+                if (subId == chosen) {
+                    r.setChecked(true);
+                    found = true;
+                    if (!label.equals(Store.smsSimLabel(this))) Store.setSmsSim(this, subId, label);
+                }
+                r.setOnCheckedChangeListener((b, checked) -> {
+                    if (!checked) return;
+                    Store.setSmsSim(this, subId, label);
+                    Store.log(this, "SMS from " + label);
+                    refresh();
+                });
+            }
+            gwSimBox.addView(group);
+            if (chosen >= 0 && !found) gwSimBox.addView(text("আগে বাছাই করা SIM-টা আর নেই: আবার বাছাই করুন।", 14, RED));
+        }
+
+        StringBuilder st = new StringBuilder();
+        int color = Color.GRAY;
+        if (!on) {
+            st.append("বন্ধ আছে");
+        } else if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            st.append("✗ SMS পাঠানোর পারমিশন নেই");
+            color = RED;
+        } else {
+            String server = Store.smsServer(this);
+            switch (server) {
+                case "ok": st.append("✓ চালু: ওয়েবসাইট থেকে SMS নিচ্ছে"); color = GREEN; break;
+                case "off": st.append("চালু, কিন্তু ওয়েবসাইটে Provider \"Phone SIM\" দেওয়া নেই (বা SMS বন্ধ): কিছু পাঠাচ্ছে না"); color = Color.rgb(217, 119, 6); break;
+                case "offline": st.append("✗ সার্ভারে যাওয়া যাচ্ছে না (নেট দেখুন)"); color = RED; break;
+                case "wrong_link": st.append("✗ লিংক ভুল (১ নম্বর দেখুন)"); color = RED; break;
+                case "no_link": st.append("✗ লিংক বসানো হয়নি (১ নম্বর)"); color = RED; break;
+                default: st.append("চালু হচ্ছে…");
+            }
+            long at = Store.smsServerAt(this);
+            if (at > 0) st.append("\nশেষ খোঁজ: ").append(android.text.format.DateFormat.format("hh:mm a", at));
+        }
+        st.append("\nআজ পাঠানো ").append(Store.smsToday(this, true)).append(" · ব্যর্থ ").append(Store.smsToday(this, false));
+        gwState.setText(st.toString());
+        gwState.setTextColor(color);
+
+        gwButton.setText(on ? "SMS পাঠানো বন্ধ করুন" : "SMS পাঠানো চালু করুন");
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(on ? RED : GREEN);
+        bg.setCornerRadius(dp(10));
+        gwButton.setBackground(bg);
+    }
+
+    private void toggleGateway() {
+        if (Store.smsOn(this)) {
+            Store.setSmsOn(this, false);
+            SmsService.stop(this);
+            Store.log(this, "SMS gateway off");
+            refresh();
+            return;
+        }
+        if (Store.url(this).isEmpty()) {
+            Toast.makeText(this, "আগে ১ নম্বরে সার্ভার লিংক বসান", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (Store.smsSim(this) < 0) {
+            Toast.makeText(this, "কোন সিম থেকে যাবে, বাছাই করুন", Toast.LENGTH_LONG).show();
+            return;
+        }
+        List<String> need = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.SEND_SMS);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (!need.isEmpty()) {
+            requestPermissions(need.toArray(new String[0]), 3);
+            return;
+        }
+        Store.setSmsOn(this, true);
+        Store.setSmsServer(this, "");
+        SmsService.start(this);
+        Store.log(this, "SMS gateway on (" + Store.smsSimLabel(this) + ")");
+        refresh();
     }
 
     /** The SIM's own number, when the operator put it on the SIM (often not in Bangladesh: then typed by hand). */

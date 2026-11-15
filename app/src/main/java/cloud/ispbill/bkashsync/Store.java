@@ -59,6 +59,61 @@ final class Store {
         return found;
     }
 
+    /** Sending the website's SMS from this phone's SIM: on, the SIM (subscription id) and its label. */
+    static boolean smsOn(Context c) {
+        return prefs(c).getBoolean("sms_on", false);
+    }
+
+    static void setSmsOn(Context c, boolean on) {
+        prefs(c).edit().putBoolean("sms_on", on).commit();
+    }
+
+    static int smsSim(Context c) {
+        return prefs(c).getInt("sms_sim", -1);
+    }
+
+    static String smsSimLabel(Context c) {
+        return prefs(c).getString("sms_sim_label", "");
+    }
+
+    static void setSmsSim(Context c, int subId, String label) {
+        prefs(c).edit().putInt("sms_sim", subId).putString("sms_sim_label", label).commit();
+    }
+
+    /** What the server last said: ok, off (Provider is not Phone SIM), offline, wrong_link, no_link. */
+    static String smsServer(Context c) {
+        return prefs(c).getString("sms_server", "");
+    }
+
+    static void setSmsServer(Context c, String state) {
+        prefs(c).edit().putString("sms_server", state).putLong("sms_server_at", System.currentTimeMillis()).commit();
+    }
+
+    static long smsServerAt(Context c) {
+        return prefs(c).getLong("sms_server_at", 0);
+    }
+
+    private static String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+
+    /** Today's sent / failed SMS from this phone. */
+    static void countSms(Context c, boolean ok) {
+        synchronized (LOCK) {
+            SharedPreferences p = prefs(c);
+            String key = (ok ? "sms_sent_" : "sms_failed_") + today();
+            SharedPreferences.Editor e = p.edit();
+            for (String k : p.getAll().keySet()) {
+                if ((k.startsWith("sms_sent_") || k.startsWith("sms_failed_")) && !k.endsWith(today())) e.remove(k);
+            }
+            e.putInt(key, p.getInt(key, 0) + 1).commit();
+        }
+    }
+
+    static int smsToday(Context c, boolean ok) {
+        return prefs(c).getInt((ok ? "sms_sent_" : "sms_failed_") + today(), 0);
+    }
+
     static JSONArray queue(Context c) {
         synchronized (LOCK) {
             return array(prefs(c).getString("queue", "[]"));
