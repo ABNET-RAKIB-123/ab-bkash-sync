@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
     private static final int RED = Color.rgb(220, 38, 38);
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView smsState, batteryState, linkState, queueState, logView, gwState;
+    private TextView smsState, batteryState, linkState, pingState, queueState, logView, gwState;
     private EditText urlInput;
     private Button smsButton, batteryButton, gwButton;
     private LinearLayout simBox, gwSimBox;
@@ -86,6 +86,8 @@ public class MainActivity extends Activity {
         link.addView(row);
         linkState = text("", 14, Color.GRAY);
         link.addView(linkState);
+        pingState = text("", 13, Color.GRAY);
+        link.addView(pingState);
 
         // 2. our bKash number on each SIM: the website shows the money per number
         LinearLayout numbers = card(root, "২. এই ফোনের bKash নম্বর");
@@ -148,6 +150,9 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+        // check in now when the last one is over a minute old (and set the 15-minute alarm again)
+        if (System.currentTimeMillis() - Store.pingAt(this) > 60_000) Ping.soon(this);
+        else Ping.schedule(this);
         refresh();
         ui.removeCallbacksAndMessages(null);
         ui.postDelayed(tick, 15_000);
@@ -195,6 +200,22 @@ public class MainActivity extends Activity {
             linkState.setTextColor(RED);
         } else if (linkState.getText().length() == 0) {
             linkState.setText("লিংক বসানো আছে");
+        }
+        // the 15-minute check-in: the website names a SIM that stops checking in
+        long pingAt = Store.pingAt(this);
+        String ping = Store.ping(this);
+        String when = pingAt > 0 ? android.text.format.DateFormat.format("hh:mm a", pingAt).toString() : "";
+        switch (ping) {
+            case "ok":
+                pingState.setText("✓ সার্ভারে শেষ চেক-ইন " + when + " (প্রতি ১৫ মিনিটে)" + (Store.numbers(this).isEmpty() ? "\n✗ bKash নম্বর দেওয়া নেই (২ নম্বর): কোন সিম বন্ধ, ওয়েবসাইট বুঝবে না" : ""));
+                pingState.setTextColor(Store.numbers(this).isEmpty() ? Color.rgb(217, 119, 6) : GREEN);
+                break;
+            case "":
+                pingState.setText("");
+                break;
+            default:
+                pingState.setText("✗ চেক-ইন হয়নি " + when + (ping.equals("offline") ? " (নেট নেই)" : ping.equals("wrong_link") ? " (লিংক ভুল)" : " (" + ping + ")"));
+                pingState.setTextColor(RED);
         }
 
         renderSims();
@@ -255,6 +276,7 @@ public class MainActivity extends Activity {
             }
             Store.markSimsSaved(this);
             Store.log(this, "bKash numbers saved");
+            Ping.soon(this); // the website learns the numbers now
             Toast.makeText(this, "Save হয়েছে", Toast.LENGTH_SHORT).show();
             refresh();
         }));
@@ -396,6 +418,7 @@ public class MainActivity extends Activity {
                     linkState.setTextColor(GREEN);
                     Store.log(this, "Link saved and tested");
                     SendJob.schedule(this);
+                    Ping.soon(this);
                 } else {
                     linkState.setText(r.code == 404 ? "✗ লিংক ভুল বা বন্ধ (404)" : r.code == 0 ? "✗ সার্ভারে যাওয়া যাচ্ছে না (নেট দেখুন)" : "✗ সার্ভার উত্তর দিল HTTP " + r.code);
                     linkState.setTextColor(RED);

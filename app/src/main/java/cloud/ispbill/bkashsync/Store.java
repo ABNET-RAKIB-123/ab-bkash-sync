@@ -59,6 +59,29 @@ final class Store {
         return found;
     }
 
+    /** Every bKash number set on this phone's SIMs (step 2), each once. */
+    static java.util.List<String> numbers(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<String, ?> e : prefs(c).getAll().entrySet()) {
+            String v = String.valueOf(e.getValue());
+            if (e.getKey().startsWith("sim_") && !v.isEmpty() && !out.contains(v)) out.add(v);
+        }
+        return out;
+    }
+
+    /** The last check-in: ok, offline, wrong_link, http_NNN; and when. */
+    static void setPing(Context c, String state) {
+        prefs(c).edit().putString("ping", state).putLong("ping_at", System.currentTimeMillis()).apply();
+    }
+
+    static String ping(Context c) {
+        return prefs(c).getString("ping", "");
+    }
+
+    static long pingAt(Context c) {
+        return prefs(c).getLong("ping_at", 0);
+    }
+
     /** Sending the website's SMS from this phone's SIM: on, the SIM (subscription id) and its label. */
     static boolean smsOn(Context c) {
         return prefs(c).getBoolean("sms_on", false);

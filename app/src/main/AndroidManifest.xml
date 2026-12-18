@@ -49,6 +49,9 @@
             </intent-filter>
         </receiver>
 
+        <!-- Every 15 minutes: tells the server which bKash numbers this phone watches, so a silent SIM is named. -->
+        <receiver android:name=".Ping" android:exported="false" />
+
         <service android:name=".SendJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>
